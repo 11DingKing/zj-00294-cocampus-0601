@@ -1,11 +1,25 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateProjectDto, UpdateProjectDto, JoinProjectDto } from './dto/project.dto';
+import {
+  CreateProjectDto,
+  UpdateProjectDto,
+  JoinProjectDto,
+} from './dto/project.dto';
 import { Role, ProjectStatus, CooperationStatus } from '../common/enums';
+import { TrainingOutcomeService } from '../training-outcome/training-outcome.service';
 
 @Injectable()
 export class ProjectService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private trainingOutcomeService: TrainingOutcomeService,
+  ) {}
 
   async create(dto: CreateProjectDto) {
     const enterprise = await this.prisma.enterprise.findUnique({
@@ -67,7 +81,9 @@ export class ProjectService {
         mentor: { include: { user: { select: { id: true, realName: true } } } },
         teamMembers: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
             enrollment: true,
           },
         },
@@ -123,7 +139,10 @@ export class ProjectService {
     }
 
     const project = await this.findOne(dto.projectId);
-    if (project.status !== ProjectStatus.NOT_STARTED && project.status !== ProjectStatus.IN_PROGRESS) {
+    if (
+      project.status !== ProjectStatus.NOT_STARTED &&
+      project.status !== ProjectStatus.IN_PROGRESS
+    ) {
       throw new BadRequestException('该项目不接受新成员');
     }
 
@@ -160,7 +179,9 @@ export class ProjectService {
         },
         include: {
           project: true,
-          student: { include: { user: { select: { id: true, realName: true } } } },
+          student: {
+            include: { user: { select: { id: true, realName: true } } },
+          },
         },
       });
     }
@@ -174,7 +195,9 @@ export class ProjectService {
       },
       include: {
         project: true,
-        student: { include: { user: { select: { id: true, realName: true } } } },
+        student: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
       },
     });
   }
@@ -225,7 +248,9 @@ export class ProjectService {
         project: {
           include: {
             enterprise: true,
-            mentor: { include: { user: { select: { id: true, realName: true } } } },
+            mentor: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
           },
         },
       },
@@ -233,7 +258,11 @@ export class ProjectService {
     });
   }
 
-  async updateProjectStatus(id: string, status: ProjectStatus, currentUser: any) {
+  async updateProjectStatus(
+    id: string,
+    status: ProjectStatus,
+    currentUser: any,
+  ) {
     const project = await this.findOne(id);
 
     if (currentUser.role === Role.ENTERPRISE_MENTOR) {
@@ -255,10 +284,20 @@ export class ProjectService {
       updateData.actualEndDate = new Date();
     }
 
-    return this.prisma.project.update({
+    const updatedProject = await this.prisma.project.update({
       where: { id },
       data: updateData,
       include: { enterprise: true, microMajor: true },
     });
+
+    if (status === ProjectStatus.COMPLETED) {
+      try {
+        await this.trainingOutcomeService.generateAppraisal(id, currentUser);
+      } catch (error) {
+        console.error('自动生成实训鉴定失败:', error);
+      }
+    }
+
+    return updatedProject;
   }
 }

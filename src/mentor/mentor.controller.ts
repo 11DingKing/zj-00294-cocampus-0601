@@ -2,7 +2,10 @@ import { Controller, Get, Param, Patch, Body, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { MentorService } from './mentor.service';
-import { UpdateSchoolMentorDto, UpdateEnterpriseMentorDto } from './dto/mentor.dto';
+import {
+  UpdateSchoolMentorDto,
+  UpdateEnterpriseMentorDto,
+} from './dto/mentor.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';

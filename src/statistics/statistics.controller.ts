@@ -1,4 +1,4 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, UseGuards, Query } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { StatisticsService } from './statistics.service';
@@ -38,5 +38,26 @@ export class StatisticsController {
   @ApiOperation({ summary: '按微专业统计' })
   getMicroMajorStatistics() {
     return this.statisticsService.getMicroMajorStatistics();
+  }
+
+  @Get('projects')
+  @Roles(Role.ADMIN, Role.SCHOOL_MENTOR, Role.ENTERPRISE_MENTOR)
+  @ApiOperation({ summary: '按项目统计：成果产出数、验收通过率、学分折算率' })
+  getProjectStatistics(
+    @Query('enterpriseId') enterpriseId?: string,
+    @Query('microMajorId') microMajorId?: string,
+  ) {
+    return this.statisticsService.getProjectStatistics(
+      undefined,
+      enterpriseId,
+      microMajorId,
+    );
+  }
+
+  @Get('projects/:id')
+  @Roles(Role.ADMIN, Role.SCHOOL_MENTOR, Role.ENTERPRISE_MENTOR)
+  @ApiOperation({ summary: '获取指定项目的成果统计详情' })
+  getProjectStatisticsById(@Param('id') id: string) {
+    return this.statisticsService.getProjectStatisticsById(id);
   }
 }

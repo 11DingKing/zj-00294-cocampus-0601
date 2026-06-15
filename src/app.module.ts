@@ -10,6 +10,7 @@ import { TrainingPositionModule } from './training-position/training-position.mo
 import { ProjectModule } from './project/project.module';
 import { EvaluationModule } from './evaluation/evaluation.module';
 import { StatisticsModule } from './statistics/statistics.module';
+import { TrainingOutcomeModule } from './training-outcome/training-outcome.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { StatisticsModule } from './statistics/statistics.module';
     ProjectModule,
     EvaluationModule,
     StatisticsModule,
+    TrainingOutcomeModule,
   ],
 })
 export class AppModule {}

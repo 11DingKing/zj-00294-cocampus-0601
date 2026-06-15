@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Patch, Param, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { StudentService } from './student.service';
@@ -71,5 +79,19 @@ export class StudentController {
       body.schoolMentorId,
       body.enterpriseMentorId,
     );
+  }
+
+  @Get('my-outcome-stats')
+  @Roles(Role.STUDENT)
+  @ApiOperation({ summary: '获取我的实训成果统计' })
+  getMyOutcomeStats(@GetUser() user: any) {
+    return this.studentService.getMyTrainingOutcomeStats(user);
+  }
+
+  @Get(':id/outcome-stats')
+  @Roles(Role.ADMIN, Role.SCHOOL_MENTOR, Role.ENTERPRISE_MENTOR)
+  @ApiOperation({ summary: '获取学生实训成果统计' })
+  getOutcomeStats(@Param('id') id: string) {
+    return this.studentService.getTrainingOutcomeStats(id);
   }
 }

@@ -84,6 +84,8 @@ model SchoolMentor {
   microMajors     MicroMajor[]
   enrollments     Enrollment[]
   evaluations     Evaluation[] @relation("SchoolEvaluator")
+  outcomeReviews  TrainingOutcome[] @relation("OutcomeSchoolReviewer")
+  appraisalReviews TrainingAppraisal[] @relation("AppraisalSchoolMentor")
 }
 
 model EnterpriseMentor {
@@ -101,6 +103,8 @@ model EnterpriseMentor {
   positions       TrainingPosition[]
   enrollments     Enrollment[]
   evaluations     Evaluation[] @relation("EnterpriseEvaluator")
+  outcomeReviews  TrainingOutcome[] @relation("OutcomeEnterpriseReviewer")
+  appraisalReviews TrainingAppraisal[] @relation("AppraisalEnterpriseMentor")
 }
 
 model Student {
@@ -118,6 +122,8 @@ model Student {
   enrollments     Enrollment[]
   applications    PositionApplication[]
   projectMembers  ProjectTeamMember[]
+  trainingOutcomes TrainingOutcome[]
+  trainingAppraisals TrainingAppraisal[]
 }
 
 model Enrollment {
@@ -138,6 +144,8 @@ model Enrollment {
   evaluations     Evaluation[]
   positionApplications PositionApplication[]
   projectMembers  ProjectTeamMember[]
+  trainingOutcomes TrainingOutcome[]
+  trainingAppraisals TrainingAppraisal[]
 
   @@unique([studentId, microMajorId])
 }
@@ -162,6 +170,8 @@ model Project {
   mentor          EnterpriseMentor? @relation(fields: [mentorId], references: [id])
 
   teamMembers     ProjectTeamMember[]
+  trainingOutcomes TrainingOutcome[]
+  trainingAppraisals TrainingAppraisal[]
 }
 
 model ProjectTeamMember {
@@ -257,4 +267,67 @@ model Evaluation {
   comprehensiveId String?
   comprehensive   Evaluation? @relation("Comprehensive", fields: [comprehensiveId], references: [id])
   components      Evaluation[] @relation("Comprehensive")
+}
+
+model TrainingOutcome {
+  id                      String    @id @default(uuid())
+  title                   String
+  description             String
+  type                    String
+  attachmentUrl           String?
+  stage                   Int
+  reviewStatus            String    @default("SUBMITTED")
+  finalGrade              String?
+  convertedCredits        Float?
+  creditStatus            String    @default("PENDING")
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  projectId               String
+  project                 Project   @relation(fields: [projectId], references: [id])
+  enrollmentId            String
+  enrollment              Enrollment @relation(fields: [enrollmentId], references: [id])
+  studentId               String
+  student                 Student   @relation(fields: [studentId], references: [id])
+
+  schoolMentorId          String?
+  schoolMentor            SchoolMentor? @relation("OutcomeSchoolReviewer", fields: [schoolMentorId], references: [id])
+  schoolMentorScore       Int?
+  schoolMentorGrade       String?
+  schoolMentorComment     String?
+  schoolMentorReviewedAt  DateTime?
+
+  enterpriseMentorId      String?
+  enterpriseMentor        EnterpriseMentor? @relation("OutcomeEnterpriseReviewer", fields: [enterpriseMentorId], references: [id])
+  enterpriseMentorScore   Int?
+  enterpriseMentorGrade   String?
+  enterpriseMentorComment String?
+  enterpriseMentorReviewedAt DateTime?
+}
+
+model TrainingAppraisal {
+  id                  String    @id @default(uuid())
+  projectId           String
+  project             Project   @relation(fields: [projectId], references: [id])
+  studentId           String
+  student             Student   @relation(fields: [studentId], references: [id])
+  enrollmentId        String
+  enrollment          Enrollment @relation(fields: [enrollmentId], references: [id])
+
+  schoolMentorId      String?
+  schoolMentor        SchoolMentor? @relation("AppraisalSchoolMentor", fields: [schoolMentorId], references: [id])
+  enterpriseMentorId  String?
+  enterpriseMentor    EnterpriseMentor? @relation("AppraisalEnterpriseMentor", fields: [enterpriseMentorId], references: [id])
+
+  totalOutcomes       Int       @default(0)
+  approvedOutcomes    Int       @default(0)
+  totalCredits        Float     @default(0)
+  contribution        String
+  outcomeList         String
+  content             String
+  issuedAt            DateTime  @default(now())
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([projectId, studentId])
 }

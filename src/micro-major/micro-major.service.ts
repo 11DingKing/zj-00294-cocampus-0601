@@ -1,18 +1,40 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateMicroMajorDto, UpdateMicroMajorDto } from './dto/micro-major.dto';
-import { CooperationStatus } from '../common/enums';
+import {
+  CreateMicroMajorDto,
+  UpdateMicroMajorDto,
+} from './dto/micro-major.dto';
+import {
+  CooperationStatus,
+  ProjectStatus,
+  Role,
+  ReviewStatus,
+} from '../common/enums';
+import { TrainingOutcomeService } from '../training-outcome/training-outcome.service';
 
 const STATUS_TRANSITIONS: Record<CooperationStatus, CooperationStatus[]> = {
   [CooperationStatus.NEGOTIATING]: [CooperationStatus.SIGNED],
-  [CooperationStatus.SIGNED]: [CooperationStatus.RUNNING, CooperationStatus.NEGOTIATING],
-  [CooperationStatus.RUNNING]: [CooperationStatus.COMPLETED, CooperationStatus.SIGNED],
+  [CooperationStatus.SIGNED]: [
+    CooperationStatus.RUNNING,
+    CooperationStatus.NEGOTIATING,
+  ],
+  [CooperationStatus.RUNNING]: [
+    CooperationStatus.COMPLETED,
+    CooperationStatus.SIGNED,
+  ],
   [CooperationStatus.COMPLETED]: [],
 };
 
 @Injectable()
 export class MicroMajorService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private trainingOutcomeService: TrainingOutcomeService,
+  ) {}
 
   async create(dto: CreateMicroMajorDto) {
     const enterprise = await this.prisma.enterprise.findUnique({
@@ -49,7 +71,9 @@ export class MicroMajorService {
     return this.prisma.microMajor.findMany({
       include: {
         enterprise: true,
-        schoolMentors: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentors: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         _count: {
           select: { enrollments: true, projects: true, positions: true },
         },
@@ -62,16 +86,36 @@ export class MicroMajorService {
       where: { id },
       include: {
         enterprise: true,
-        schoolMentors: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentors: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         enrollments: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
-            schoolMentor: { include: { user: { select: { id: true, realName: true } } } },
-            enterpriseMentor: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
+            schoolMentor: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
+            enterpriseMentor: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
           },
         },
-        projects: { include: { mentor: { include: { user: { select: { id: true, realName: true } } } } } },
-        positions: { include: { mentor: { include: { user: { select: { id: true, realName: true } } } } } },
+        projects: {
+          include: {
+            mentor: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
+          },
+        },
+        positions: {
+          include: {
+            mentor: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
+          },
+        },
       },
     });
     if (!microMajor) {
@@ -117,11 +161,55 @@ export class MicroMajorService {
       updateData.endDate = new Date();
     }
 
-    return this.prisma.microMajor.update({
+    const updatedMicroMajor = await this.prisma.microMajor.update({
       where: { id },
       data: updateData,
       include: { enterprise: true },
     });
+
+    if (targetStatus === CooperationStatus.COMPLETED) {
+      try {
+        await this.handleMicroMajorCompletion(id);
+      } catch (error) {
+        console.error('微专业结项联动处理失败:', error);
+      }
+    }
+
+    return updatedMicroMajor;
+  }
+
+  private async handleMicroMajorCompletion(microMajorId: string) {
+    const adminUser = { role: Role.ADMIN, id: 'system' };
+
+    const incompleteProjects = await this.prisma.project.findMany({
+      where: {
+        microMajorId,
+        status: {
+          notIn: [ProjectStatus.COMPLETED, ProjectStatus.CANCELLED],
+        },
+      },
+    });
+
+    for (const project of incompleteProjects) {
+      try {
+        const updateData: any = { status: ProjectStatus.COMPLETED };
+        if (!project.actualEndDate) {
+          updateData.actualEndDate = new Date();
+        }
+
+        await this.prisma.project.update({
+          where: { id: project.id },
+          data: updateData,
+        });
+
+        await this.trainingOutcomeService.generateAppraisal(
+          project.id,
+          adminUser,
+        );
+      } catch (error) {
+        console.error(`自动结项项目 ${project.id} 失败:`, error);
+      }
+    }
   }
 
   async addSchoolMentor(id: string, schoolMentorId: string) {

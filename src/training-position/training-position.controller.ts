@@ -1,4 +1,13 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { TrainingPositionService } from './training-position.service';
@@ -18,7 +27,9 @@ import { Role } from '../common/enums';
 @Controller('training-positions')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 export class TrainingPositionController {
-  constructor(private readonly trainingPositionService: TrainingPositionService) {}
+  constructor(
+    private readonly trainingPositionService: TrainingPositionService,
+  ) {}
 
   @Post()
   @Roles(Role.ADMIN, Role.ENTERPRISE_MENTOR)

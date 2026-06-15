@@ -1,4 +1,10 @@
-import { IsString, IsEnum, IsOptional, IsEmail, ValidateIf } from 'class-validator';
+import {
+  IsString,
+  IsEnum,
+  IsOptional,
+  IsEmail,
+  ValidateIf,
+} from 'class-validator';
 import { Role } from '../../common/enums';
 
 export class LoginDto {

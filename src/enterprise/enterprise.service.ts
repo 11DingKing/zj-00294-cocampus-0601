@@ -20,7 +20,9 @@ export class EnterpriseService {
       include: {
         createdBy: { select: { id: true, realName: true } },
         microMajors: true,
-        mentors: { include: { user: { select: { id: true, realName: true } } } },
+        mentors: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         projects: true,
         positions: true,
       },
@@ -33,7 +35,9 @@ export class EnterpriseService {
       include: {
         createdBy: { select: { id: true, realName: true } },
         microMajors: true,
-        mentors: { include: { user: { select: { id: true, realName: true } } } },
+        mentors: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         projects: true,
         positions: true,
       },

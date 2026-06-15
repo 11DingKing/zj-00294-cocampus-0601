@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateEvaluationDto, UpdateEvaluationDto } from './dto/evaluation.dto';
 import { Role, EvaluationType } from '../common/enums';
@@ -19,7 +25,10 @@ export class EvaluationService {
     let mentorType: string | null = null;
 
     if (dto.type === EvaluationType.ENTERPRISE_PERFORMANCE) {
-      if (currentUser.role !== Role.ENTERPRISE_MENTOR && currentUser.role !== Role.ADMIN) {
+      if (
+        currentUser.role !== Role.ENTERPRISE_MENTOR &&
+        currentUser.role !== Role.ADMIN
+      ) {
         throw new ForbiddenException('只有企业导师或管理员可以提交企业评价');
       }
       if (currentUser.role === Role.ENTERPRISE_MENTOR) {
@@ -33,7 +42,10 @@ export class EvaluationService {
         mentorType = 'enterprise';
       }
     } else if (dto.type === EvaluationType.SCHOOL_ACADEMIC) {
-      if (currentUser.role !== Role.SCHOOL_MENTOR && currentUser.role !== Role.ADMIN) {
+      if (
+        currentUser.role !== Role.SCHOOL_MENTOR &&
+        currentUser.role !== Role.ADMIN
+      ) {
         throw new ForbiddenException('只有校内导师或管理员可以提交学业评价');
       }
       if (currentUser.role === Role.SCHOOL_MENTOR) {
@@ -78,11 +90,17 @@ export class EvaluationService {
       include: {
         enrollment: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
           },
         },
-        schoolMentor: { include: { user: { select: { id: true, realName: true } } } },
-        enterpriseMentor: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
+        enterpriseMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
       },
     });
 
@@ -91,7 +109,10 @@ export class EvaluationService {
     return evaluation;
   }
 
-  private async tryGenerateComprehensiveEvaluation(enrollmentId: string, stage: number) {
+  private async tryGenerateComprehensiveEvaluation(
+    enrollmentId: string,
+    stage: number,
+  ) {
     const enterpriseEval = await this.prisma.evaluation.findFirst({
       where: {
         enrollmentId,
@@ -121,11 +142,14 @@ export class EvaluationService {
       const schoolWeight = schoolEval.weight;
       const totalWeight = enterpriseWeight + schoolWeight;
 
-      const normalizedEnterprise = (enterpriseEval.score / enterpriseEval.maxScore) * 100;
+      const normalizedEnterprise =
+        (enterpriseEval.score / enterpriseEval.maxScore) * 100;
       const normalizedSchool = (schoolEval.score / schoolEval.maxScore) * 100;
 
       const weightedScore = Math.round(
-        (normalizedEnterprise * enterpriseWeight + normalizedSchool * schoolWeight) / totalWeight
+        (normalizedEnterprise * enterpriseWeight +
+          normalizedSchool * schoolWeight) /
+          totalWeight,
       );
 
       const comprehensiveData: any = {
@@ -168,12 +192,18 @@ export class EvaluationService {
       include: {
         enrollment: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
             microMajor: true,
           },
         },
-        schoolMentor: { include: { user: { select: { id: true, realName: true } } } },
-        enterpriseMentor: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
+        enterpriseMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         components: true,
       },
       orderBy: [{ stage: 'asc' }, { type: 'asc' }],
@@ -186,12 +216,18 @@ export class EvaluationService {
       include: {
         enrollment: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
             microMajor: true,
           },
         },
-        schoolMentor: { include: { user: { select: { id: true, realName: true } } } },
-        enterpriseMentor: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
+        enterpriseMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         components: true,
         comprehensive: true,
       },
@@ -233,13 +269,18 @@ export class EvaluationService {
       include: {
         enrollment: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
           },
         },
       },
     });
 
-    await this.tryGenerateComprehensiveEvaluation(evaluation.enrollmentId, evaluation.stage);
+    await this.tryGenerateComprehensiveEvaluation(
+      evaluation.enrollmentId,
+      evaluation.stage,
+    );
 
     return updated;
   }
@@ -303,8 +344,12 @@ export class EvaluationService {
       },
       include: {
         enrollment: { include: { microMajor: true } },
-        schoolMentor: { include: { user: { select: { id: true, realName: true } } } },
-        enterpriseMentor: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
+        enterpriseMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         components: true,
       },
       orderBy: [{ stage: 'asc' }, { type: 'asc' }],
@@ -320,8 +365,12 @@ export class EvaluationService {
       },
       include: {
         enrollment: { include: { microMajor: true } },
-        schoolMentor: { include: { user: { select: { id: true, realName: true } } } },
-        enterpriseMentor: { include: { user: { select: { id: true, realName: true } } } },
+        schoolMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
+        enterpriseMentor: {
+          include: { user: { select: { id: true, realName: true } } },
+        },
         components: true,
       },
       orderBy: [{ stage: 'asc' }, { type: 'asc' }],

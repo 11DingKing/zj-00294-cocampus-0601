@@ -1,8 +1,21 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { MicroMajorService } from './micro-major.service';
-import { CreateMicroMajorDto, UpdateMicroMajorDto, TransitionStatusDto } from './dto/micro-major.dto';
+import {
+  CreateMicroMajorDto,
+  UpdateMicroMajorDto,
+  TransitionStatusDto,
+} from './dto/micro-major.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Role } from '../common/enums';
@@ -49,7 +62,10 @@ export class MicroMajorController {
   @Post(':id/school-mentors/:mentorId')
   @Roles(Role.ADMIN)
   @ApiOperation({ summary: '为微专业分配校内导师' })
-  addSchoolMentor(@Param('id') id: string, @Param('mentorId') mentorId: string) {
+  addSchoolMentor(
+    @Param('id') id: string,
+    @Param('mentorId') mentorId: string,
+  ) {
     return this.microMajorService.addSchoolMentor(id, mentorId);
   }
 

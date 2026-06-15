@@ -1,6 +1,13 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { UpdateSchoolMentorDto, UpdateEnterpriseMentorDto } from './dto/mentor.dto';
+import {
+  UpdateSchoolMentorDto,
+  UpdateEnterpriseMentorDto,
+} from './dto/mentor.dto';
 import { Role } from '../common/enums';
 
 @Injectable()
@@ -10,7 +17,15 @@ export class MentorService {
   async findAllSchoolMentors() {
     return this.prisma.schoolMentor.findMany({
       include: {
-        user: { select: { id: true, username: true, realName: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            realName: true,
+            email: true,
+            phone: true,
+          },
+        },
         microMajors: true,
       },
     });
@@ -19,7 +34,15 @@ export class MentorService {
   async findAllEnterpriseMentors() {
     return this.prisma.enterpriseMentor.findMany({
       include: {
-        user: { select: { id: true, username: true, realName: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            realName: true,
+            email: true,
+            phone: true,
+          },
+        },
         enterprise: true,
         projects: true,
         positions: true,
@@ -31,11 +54,21 @@ export class MentorService {
     const mentor = await this.prisma.schoolMentor.findUnique({
       where: { id },
       include: {
-        user: { select: { id: true, username: true, realName: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            realName: true,
+            email: true,
+            phone: true,
+          },
+        },
         microMajors: true,
         enrollments: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
             microMajor: true,
           },
         },
@@ -51,13 +84,23 @@ export class MentorService {
     const mentor = await this.prisma.enterpriseMentor.findUnique({
       where: { id },
       include: {
-        user: { select: { id: true, username: true, realName: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            realName: true,
+            email: true,
+            phone: true,
+          },
+        },
         enterprise: true,
         projects: true,
         positions: true,
         enrollments: {
           include: {
-            student: { include: { user: { select: { id: true, realName: true } } } },
+            student: {
+              include: { user: { select: { id: true, realName: true } } },
+            },
             microMajor: true,
           },
         },
@@ -69,7 +112,11 @@ export class MentorService {
     return mentor;
   }
 
-  async updateSchoolMentor(id: string, dto: UpdateSchoolMentorDto, currentUser: any) {
+  async updateSchoolMentor(
+    id: string,
+    dto: UpdateSchoolMentorDto,
+    currentUser: any,
+  ) {
     const mentor = await this.findSchoolMentor(id);
     if (currentUser.role !== Role.ADMIN && mentor.userId !== currentUser.id) {
       throw new ForbiddenException('无权修改他人信息');
@@ -81,7 +128,11 @@ export class MentorService {
     });
   }
 
-  async updateEnterpriseMentor(id: string, dto: UpdateEnterpriseMentorDto, currentUser: any) {
+  async updateEnterpriseMentor(
+    id: string,
+    dto: UpdateEnterpriseMentorDto,
+    currentUser: any,
+  ) {
     const mentor = await this.findEnterpriseMentor(id);
     if (currentUser.role !== Role.ADMIN && mentor.userId !== currentUser.id) {
       throw new ForbiddenException('无权修改他人信息');

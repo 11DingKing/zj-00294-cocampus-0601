@@ -17,7 +17,9 @@ async function bootstrap() {
 
   const config = new DocumentBuilder()
     .setTitle('校企共建微专业管理系统')
-    .setDescription('"一个微专业配一个深度合作企业"的校企共建微专业后端管理系统')
+    .setDescription(
+      '"一个微专业配一个深度合作企业"的校企共建微专业后端管理系统',
+    )
     .setVersion('1.0')
     .addBearerAuth()
     .build();

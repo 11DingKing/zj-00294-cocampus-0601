@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { ApplicationStatus, ProjectStatus } from '../common/enums';
+import {
+  ApplicationStatus,
+  ProjectStatus,
+  ReviewStatus,
+  CreditStatus,
+} from '../common/enums';
 
 @Injectable()
 export class StatisticsService {
@@ -10,7 +15,11 @@ export class StatisticsService {
     const enterprises = await this.prisma.enterprise.findMany({
       include: {
         microMajors: true,
-        projects: true,
+        projects: {
+          include: {
+            trainingOutcomes: true,
+          },
+        },
         positions: {
           include: {
             applications: true,
@@ -47,6 +56,24 @@ export class StatisticsService {
           ? Math.min(100, Math.round((completedProjects / totalProjects) * 100))
           : 0;
 
+      const allOutcomes = enterprise.projects.flatMap(
+        (p) => p.trainingOutcomes,
+      );
+      const totalOutcomes = allOutcomes.length;
+      const approvedOutcomes = allOutcomes.filter(
+        (o) => o.reviewStatus === ReviewStatus.BOTH_APPROVED,
+      ).length;
+      const creditApprovedOutcomes = allOutcomes.filter(
+        (o) => o.creditStatus === CreditStatus.APPROVED,
+      ).length;
+      const creditConversionRate =
+        totalOutcomes > 0
+          ? Math.min(
+              100,
+              Math.round((creditApprovedOutcomes / totalOutcomes) * 100),
+            )
+          : 0;
+
       return {
         enterpriseId: enterprise.id,
         enterpriseName: enterprise.name,
@@ -62,6 +89,11 @@ export class StatisticsService {
         completedProjects,
         projectCompletionRate: `${projectCompletionRate}%`,
         projectCompletionRateValue: projectCompletionRate,
+        totalOutcomes,
+        approvedOutcomes,
+        creditApprovedOutcomes,
+        creditConversionRate: `${creditConversionRate}%`,
+        creditConversionRateValue: creditConversionRate,
       };
     });
   }
@@ -140,6 +172,8 @@ export class StatisticsService {
       approvedApplications,
       totalProjects,
       completedProjects,
+      totalOutcomes,
+      creditApprovedOutcomes,
     ] = await Promise.all([
       this.prisma.enterprise.count(),
       this.prisma.microMajor.count(),
@@ -151,6 +185,10 @@ export class StatisticsService {
       }),
       this.prisma.project.count(),
       this.prisma.project.count({ where: { status: ProjectStatus.COMPLETED } }),
+      this.prisma.trainingOutcome.count(),
+      this.prisma.trainingOutcome.count({
+        where: { creditStatus: CreditStatus.APPROVED },
+      }),
     ]);
 
     const totalQuotaValue = totalQuota._sum.totalQuota ?? 0;
@@ -164,6 +202,13 @@ export class StatisticsService {
     const projectCompletionRate =
       totalProjects > 0
         ? Math.min(100, Math.round((completedProjects / totalProjects) * 100))
+        : 0;
+    const creditConversionRate =
+      totalOutcomes > 0
+        ? Math.min(
+            100,
+            Math.round((creditApprovedOutcomes / totalOutcomes) * 100),
+          )
         : 0;
 
     return {
@@ -181,6 +226,11 @@ export class StatisticsService {
         completed: completedProjects,
         completionRate: `${projectCompletionRate}%`,
       },
+      outcomes: {
+        total: totalOutcomes,
+        creditApproved: creditApprovedOutcomes,
+        creditConversionRate: `${creditConversionRate}%`,
+      },
     };
   }
 
@@ -194,7 +244,11 @@ export class StatisticsService {
         positions: {
           include: { applications: true },
         },
-        projects: true,
+        projects: {
+          include: {
+            trainingOutcomes: true,
+          },
+        },
       },
     });
 
@@ -221,6 +275,19 @@ export class StatisticsService {
           ? Math.min(100, Math.round((completedProjects / totalProjects) * 100))
           : 0;
 
+      const allOutcomes = mm.projects.flatMap((p) => p.trainingOutcomes);
+      const totalOutcomes = allOutcomes.length;
+      const creditApprovedOutcomes = allOutcomes.filter(
+        (o) => o.creditStatus === CreditStatus.APPROVED,
+      ).length;
+      const creditConversionRate =
+        totalOutcomes > 0
+          ? Math.min(
+              100,
+              Math.round((creditApprovedOutcomes / totalOutcomes) * 100),
+            )
+          : 0;
+
       return {
         id: mm.id,
         name: mm.name,
@@ -236,7 +303,107 @@ export class StatisticsService {
         projectCount: mm._count.projects,
         completedProjects,
         projectCompletionRate: `${completionRate}%`,
+        totalOutcomes,
+        creditApprovedOutcomes,
+        creditConversionRate: `${creditConversionRate}%`,
       };
     });
+  }
+
+  async getProjectStatistics(
+    projectId?: string,
+    enterpriseId?: string,
+    microMajorId?: string,
+  ) {
+    const where: any = {};
+    if (projectId) where.id = projectId;
+    if (enterpriseId) where.enterpriseId = enterpriseId;
+    if (microMajorId) where.microMajorId = microMajorId;
+
+    const projects = await this.prisma.project.findMany({
+      where,
+      include: {
+        enterprise: true,
+        microMajor: true,
+        mentor: { include: { user: { select: { realName: true } } } },
+        trainingOutcomes: true,
+        trainingAppraisals: true,
+        _count: { select: { teamMembers: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return projects.map((project) => {
+      const totalOutcomes = project.trainingOutcomes.length;
+      const approvedOutcomes = project.trainingOutcomes.filter(
+        (o) => o.reviewStatus === ReviewStatus.BOTH_APPROVED,
+      ).length;
+      const creditApprovedOutcomes = project.trainingOutcomes.filter(
+        (o) => o.creditStatus === CreditStatus.APPROVED,
+      ).length;
+      const totalCredits = project.trainingOutcomes.reduce(
+        (sum, o) => sum + (o.convertedCredits || 0),
+        0,
+      );
+      const totalAppraisals = project.trainingAppraisals.length;
+
+      const outcomesByStudent = project.trainingOutcomes.reduce(
+        (acc, o) => {
+          if (!acc[o.studentId]) {
+            acc[o.studentId] = { total: 0, approved: 0, credits: 0 };
+          }
+          acc[o.studentId].total++;
+          if (o.reviewStatus === ReviewStatus.BOTH_APPROVED) {
+            acc[o.studentId].approved++;
+          }
+          acc[o.studentId].credits += o.convertedCredits || 0;
+          return acc;
+        },
+        {} as Record<
+          string,
+          { total: number; approved: number; credits: number }
+        >,
+      );
+
+      const approvalRate =
+        totalOutcomes > 0
+          ? Math.min(100, Math.round((approvedOutcomes / totalOutcomes) * 100))
+          : 0;
+      const creditConversionRate =
+        totalOutcomes > 0
+          ? Math.min(
+              100,
+              Math.round((creditApprovedOutcomes / totalOutcomes) * 100),
+            )
+          : 0;
+
+      return {
+        projectId: project.id,
+        projectName: project.name,
+        status: project.status,
+        enterpriseName: project.enterprise.name,
+        microMajorName: project.microMajor.name,
+        mentorName: project.mentor?.user?.realName || '未分配',
+        teamMemberCount: project._count.teamMembers,
+        totalOutcomes,
+        approvedOutcomes,
+        creditApprovedOutcomes,
+        totalCredits,
+        totalAppraisals,
+        approvalRate: `${approvalRate}%`,
+        approvalRateValue: approvalRate,
+        creditConversionRate: `${creditConversionRate}%`,
+        creditConversionRateValue: creditConversionRate,
+        outcomesByStudent,
+        startDate: project.startDate,
+        endDate: project.endDate,
+        actualEndDate: project.actualEndDate,
+      };
+    });
+  }
+
+  async getProjectStatisticsById(projectId: string) {
+    const stats = await this.getProjectStatistics(projectId);
+    return stats[0] || null;
   }
 }
