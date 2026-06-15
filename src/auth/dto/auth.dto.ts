@@ -1,4 +1,4 @@
-import { IsString, IsEnum, IsOptional, IsEmail } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsEmail, ValidateIf } from 'class-validator';
 import { Role } from '../../common/enums';
 
 export class LoginDto {
@@ -29,6 +29,46 @@ export class RegisterDto {
   @IsOptional()
   @IsString()
   phone?: string;
+
+  @ValidateIf((o) => o.role === Role.ENTERPRISE_MENTOR)
+  @IsString()
+  enterpriseId?: string;
+
+  @IsOptional()
+  @IsString()
+  position?: string;
+
+  @IsOptional()
+  @IsString()
+  expertise?: string;
+
+  @IsOptional()
+  @IsString()
+  department?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  researchField?: string;
+
+  @IsOptional()
+  @IsString()
+  studentNo?: string;
+
+  @IsOptional()
+  @IsString()
+  major?: string;
+
+  @IsOptional()
+  @IsString()
+  grade?: string;
+
+  @IsOptional()
+  @IsString()
+  className?: string;
 }
 
 export interface JwtPayload {

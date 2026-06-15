@@ -1,4 +1,10 @@
-import { Injectable, ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -20,6 +26,36 @@ export class AuthService {
       throw new ConflictException('用户名已存在');
     }
 
+    if (dto.email) {
+      const existingEmail = await this.prisma.user.findFirst({
+        where: { email: dto.email },
+      });
+      if (existingEmail) {
+        throw new ConflictException('该邮箱已被注册');
+      }
+    }
+
+    if (dto.phone) {
+      const existingPhone = await this.prisma.user.findFirst({
+        where: { phone: dto.phone },
+      });
+      if (existingPhone) {
+        throw new ConflictException('该手机号已被注册');
+      }
+    }
+
+    if (dto.role === Role.ENTERPRISE_MENTOR) {
+      if (!dto.enterpriseId) {
+        throw new BadRequestException('企业导师注册必须选择所属企业');
+      }
+      const enterprise = await this.prisma.enterprise.findUnique({
+        where: { id: dto.enterpriseId },
+      });
+      if (!enterprise) {
+        throw new NotFoundException('所选企业不存在');
+      }
+    }
+
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     const user = await this.prisma.user.create({
@@ -37,29 +73,29 @@ export class AuthService {
       await this.prisma.schoolMentor.create({
         data: {
           userId: user.id,
-          department: '',
-          title: '',
-          researchField: '',
+          department: dto.department || '',
+          title: dto.title || '',
+          researchField: dto.researchField || '',
         },
       });
     } else if (dto.role === Role.ENTERPRISE_MENTOR) {
       await this.prisma.enterpriseMentor.create({
         data: {
           userId: user.id,
-          enterpriseId: '',
-          position: '',
-          expertise: '',
+          enterpriseId: dto.enterpriseId!,
+          position: dto.position || '',
+          expertise: dto.expertise || '',
         },
       });
     } else if (dto.role === Role.STUDENT) {
       await this.prisma.student.create({
         data: {
           userId: user.id,
-          studentNo: '',
-          department: '',
-          major: '',
-          grade: '',
-          className: '',
+          studentNo: dto.studentNo || '',
+          department: dto.department || '',
+          major: dto.major || '',
+          grade: dto.grade || '',
+          className: dto.className || '',
         },
       });
     }

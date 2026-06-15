@@ -22,19 +22,30 @@ export class StatisticsService {
 
     return enterprises.map((enterprise) => {
       const totalPositions = enterprise.positions.length;
-      const totalQuota = enterprise.positions.reduce((sum, p) => sum + p.totalQuota, 0);
-      const approvedApplications = enterprise.positions.reduce(
-        (sum, p) => sum + p.applications.filter((a) => a.status === ApplicationStatus.APPROVED).length,
-        0
+      const totalQuota = enterprise.positions.reduce(
+        (sum, p) => sum + p.totalQuota,
+        0,
       );
-      const placementRate = totalQuota > 0 ? Math.round((approvedApplications / totalQuota) * 100) : 0;
+      const approvedApplications = enterprise.positions.reduce(
+        (sum, p) =>
+          sum +
+          p.applications.filter((a) => a.status === ApplicationStatus.APPROVED)
+            .length,
+        0,
+      );
+      const placementRate =
+        totalQuota > 0
+          ? Math.min(100, Math.round((approvedApplications / totalQuota) * 100))
+          : 0;
 
       const totalProjects = enterprise.projects.length;
       const completedProjects = enterprise.projects.filter(
-        (p) => p.status === ProjectStatus.COMPLETED
+        (p) => p.status === ProjectStatus.COMPLETED,
       ).length;
       const projectCompletionRate =
-        totalProjects > 0 ? Math.round((completedProjects / totalProjects) * 100) : 0;
+        totalProjects > 0
+          ? Math.min(100, Math.round((completedProjects / totalProjects) * 100))
+          : 0;
 
       return {
         enterpriseId: enterprise.id,
@@ -135,16 +146,25 @@ export class StatisticsService {
       this.prisma.student.count(),
       this.prisma.trainingPosition.count(),
       this.prisma.trainingPosition.aggregate({ _sum: { totalQuota: true } }),
-      this.prisma.positionApplication.count({ where: { status: ApplicationStatus.APPROVED } }),
+      this.prisma.positionApplication.count({
+        where: { status: ApplicationStatus.APPROVED },
+      }),
       this.prisma.project.count(),
       this.prisma.project.count({ where: { status: ProjectStatus.COMPLETED } }),
     ]);
 
     const totalQuotaValue = totalQuota._sum.totalQuota ?? 0;
     const placementRate =
-      totalQuotaValue > 0 ? Math.round((approvedApplications / totalQuotaValue) * 100) : 0;
+      totalQuotaValue > 0
+        ? Math.min(
+            100,
+            Math.round((approvedApplications / totalQuotaValue) * 100),
+          )
+        : 0;
     const projectCompletionRate =
-      totalProjects > 0 ? Math.round((completedProjects / totalProjects) * 100) : 0;
+      totalProjects > 0
+        ? Math.min(100, Math.round((completedProjects / totalProjects) * 100))
+        : 0;
 
     return {
       enterpriseCount,
@@ -181,16 +201,25 @@ export class StatisticsService {
     return microMajors.map((mm) => {
       const totalQuota = mm.positions.reduce((sum, p) => sum + p.totalQuota, 0);
       const approvedApplications = mm.positions.reduce(
-        (sum, p) => sum + p.applications.filter((a) => a.status === ApplicationStatus.APPROVED).length,
-        0
+        (sum, p) =>
+          sum +
+          p.applications.filter((a) => a.status === ApplicationStatus.APPROVED)
+            .length,
+        0,
       );
-      const placementRate = totalQuota > 0 ? Math.round((approvedApplications / totalQuota) * 100) : 0;
+      const placementRate =
+        totalQuota > 0
+          ? Math.min(100, Math.round((approvedApplications / totalQuota) * 100))
+          : 0;
 
       const totalProjects = mm.projects.length;
       const completedProjects = mm.projects.filter(
-        (p) => p.status === ProjectStatus.COMPLETED
+        (p) => p.status === ProjectStatus.COMPLETED,
       ).length;
-      const completionRate = totalProjects > 0 ? Math.round((completedProjects / totalProjects) * 100) : 0;
+      const completionRate =
+        totalProjects > 0
+          ? Math.min(100, Math.round((completedProjects / totalProjects) * 100))
+          : 0;
 
       return {
         id: mm.id,
