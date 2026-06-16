@@ -11,11 +11,13 @@ import { ProjectModule } from './project/project.module';
 import { EvaluationModule } from './evaluation/evaluation.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { TrainingOutcomeModule } from './training-outcome/training-outcome.module';
+import { QuotaModule } from './quota/quota.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
+    QuotaModule,
     AuthModule,
     EnterpriseModule,
     MicroMajorModule,

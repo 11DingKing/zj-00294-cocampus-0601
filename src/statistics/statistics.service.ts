@@ -1,15 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  ApplicationStatus,
-  ProjectStatus,
-  ReviewStatus,
-  CreditStatus,
-} from '../common/enums';
+import { QuotaService } from '../quota/quota.service';
+import { ProjectStatus, ReviewStatus, CreditStatus } from '../common/enums';
 
 @Injectable()
 export class StatisticsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private quotaService: QuotaService,
+  ) {}
 
   async getEnterpriseStatistics() {
     const enterprises = await this.prisma.enterprise.findMany({
@@ -20,27 +19,19 @@ export class StatisticsService {
             trainingOutcomes: true,
           },
         },
-        positions: {
-          include: {
-            applications: {
-              where: { status: ApplicationStatus.APPROVED },
-            },
-          },
-        },
         mentors: true,
       },
     });
 
+    const enterpriseIds = enterprises.map((e) => e.id);
+    const quotaStatsMap =
+      await this.quotaService.getEnterprisesWithQuotaStats(enterpriseIds);
+
     return enterprises.map((enterprise) => {
-      const totalPositions = enterprise.positions.length;
-      const totalQuota = enterprise.positions.reduce(
-        (sum, p) => sum + p.totalQuota,
-        0,
-      );
-      const approvedApplications = enterprise.positions.reduce(
-        (sum, p) => sum + p.applications.length,
-        0,
-      );
+      const quotaStats = quotaStatsMap[enterprise.id];
+      const totalPositions = quotaStats.totalPositions;
+      const totalQuota = quotaStats.totalQuota;
+      const approvedApplications = quotaStats.approvedApplications;
       const placementRate =
         totalQuota > 0
           ? Math.min(100, Math.round((approvedApplications / totalQuota) * 100))
@@ -117,18 +108,13 @@ export class StatisticsService {
             _count: { select: { teamMembers: true } },
           },
         },
-        positions: {
-          include: {
-            applications: {
-              where: { status: ApplicationStatus.APPROVED },
-              include: {
-                student: { include: { user: { select: { realName: true } } } },
-              },
-            },
-          },
-        },
       },
     });
+
+    const positions =
+      await this.quotaService.getPositionsWithApprovedCountByEnterprise(
+        enterpriseId,
+      );
 
     return {
       ...stats,
@@ -145,13 +131,13 @@ export class StatisticsService {
           status: p.status,
           teamMemberCount: p._count.teamMembers,
         })),
-        positions: enterprise!.positions.map((p) => ({
+        positions: positions.map((p) => ({
           id: p.id,
           name: p.name,
           totalQuota: p.totalQuota,
-          filledQuota: p.applications.length,
+          filledQuota: p.approvedApplications.length,
           status: p.status,
-          approvedStudents: p.applications.map((a) => ({
+          approvedStudents: p.approvedApplications.map((a) => ({
             id: a.id,
             studentName: a.student.user.realName,
             onboardDate: a.onboardDate,
@@ -166,9 +152,7 @@ export class StatisticsService {
       enterpriseCount,
       microMajorCount,
       studentCount,
-      totalPositions,
-      totalQuota,
-      approvedApplications,
+      quotaStats,
       totalProjects,
       completedProjects,
       totalOutcomes,
@@ -177,11 +161,7 @@ export class StatisticsService {
       this.prisma.enterprise.count(),
       this.prisma.microMajor.count(),
       this.prisma.student.count(),
-      this.prisma.trainingPosition.count(),
-      this.prisma.trainingPosition.aggregate({ _sum: { totalQuota: true } }),
-      this.prisma.positionApplication.count({
-        where: { status: ApplicationStatus.APPROVED },
-      }),
+      this.quotaService.getOverallQuotaStats(),
       this.prisma.project.count(),
       this.prisma.project.count({ where: { status: ProjectStatus.COMPLETED } }),
       this.prisma.trainingOutcome.count(),
@@ -190,12 +170,13 @@ export class StatisticsService {
       }),
     ]);
 
-    const totalQuotaValue = totalQuota._sum.totalQuota ?? 0;
     const placementRate =
-      totalQuotaValue > 0
+      quotaStats.totalQuota > 0
         ? Math.min(
             100,
-            Math.round((approvedApplications / totalQuotaValue) * 100),
+            Math.round(
+              (quotaStats.approvedApplications / quotaStats.totalQuota) * 100,
+            ),
           )
         : 0;
     const projectCompletionRate =
@@ -215,9 +196,9 @@ export class StatisticsService {
       microMajorCount,
       studentCount,
       positions: {
-        total: totalPositions,
-        totalQuota: totalQuotaValue,
-        filled: approvedApplications,
+        total: quotaStats.totalPositions,
+        totalQuota: quotaStats.totalQuota,
+        filled: quotaStats.approvedApplications,
         placementRate: `${placementRate}%`,
       },
       projects: {
@@ -240,13 +221,6 @@ export class StatisticsService {
         _count: {
           select: { enrollments: true, projects: true, positions: true },
         },
-        positions: {
-          include: {
-            applications: {
-              where: { status: ApplicationStatus.APPROVED },
-            },
-          },
-        },
         projects: {
           include: {
             trainingOutcomes: true,
@@ -255,12 +229,14 @@ export class StatisticsService {
       },
     });
 
+    const mmIds = microMajors.map((mm) => mm.id);
+    const quotaStatsMap =
+      await this.quotaService.getMicroMajorsWithQuotaStats(mmIds);
+
     return microMajors.map((mm) => {
-      const totalQuota = mm.positions.reduce((sum, p) => sum + p.totalQuota, 0);
-      const approvedApplications = mm.positions.reduce(
-        (sum, p) => sum + p.applications.length,
-        0,
-      );
+      const quotaStats = quotaStatsMap[mm.id];
+      const totalQuota = quotaStats.totalQuota;
+      const approvedApplications = quotaStats.approvedApplications;
       const placementRate =
         totalQuota > 0
           ? Math.min(100, Math.round((approvedApplications / totalQuota) * 100))
