@@ -6,6 +6,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+
+type PrismaTx = any;
 import {
   CreateTrainingPositionDto,
   UpdateTrainingPositionDto,
@@ -24,35 +26,37 @@ import {
 export class TrainingPositionService {
   constructor(private prisma: PrismaService) {}
 
-  private async recalcFilledQuota(
+  private async recalcFilledQuotaInTx(
+    tx: PrismaTx,
     positionId: string,
   ): Promise<{ filledQuota: number; status: string }> {
-    const position = await this.prisma.trainingPosition.findUnique({
+    const position = await tx.trainingPosition.findUnique({
       where: { id: positionId },
     });
     if (!position) {
       throw new NotFoundException('实训岗位不存在');
     }
-    const approvedCount = await this.prisma.positionApplication.count({
+    const approvedCount = await tx.positionApplication.count({
       where: { positionId, status: ApplicationStatus.APPROVED },
     });
     const newStatus =
       approvedCount >= position.totalQuota
         ? PositionStatus.FILLED
         : PositionStatus.OPEN;
-    await this.prisma.trainingPosition.update({
+    await tx.trainingPosition.update({
       where: { id: positionId },
       data: { filledQuota: approvedCount, status: newStatus },
     });
     return { filledQuota: approvedCount, status: newStatus };
   }
 
-  private async reorderWaitlist(
+  private async reorderWaitlistInTx(
+    tx: PrismaTx,
     positionId: string,
     vacatedOrder: number | null,
   ) {
     if (vacatedOrder === null) return;
-    const waitlisted = await this.prisma.positionApplication.findMany({
+    const waitlisted = await tx.positionApplication.findMany({
       where: {
         positionId,
         status: ApplicationStatus.WAITLISTED,
@@ -62,32 +66,97 @@ export class TrainingPositionService {
     });
 
     for (const app of waitlisted) {
-      await this.prisma.positionApplication.update({
+      await tx.positionApplication.update({
         where: { id: app.id },
         data: { waitlistOrder: app.waitlistOrder! - 1 },
       });
     }
   }
 
-  private async autoPromotePendingToWaitlist(positionId: string) {
-    const position = await this.prisma.trainingPosition.findUnique({
+  private async rebuildWaitlistOrdersInTx(tx: PrismaTx, positionId: string) {
+    const waitlisted = await tx.positionApplication.findMany({
+      where: {
+        positionId,
+        status: ApplicationStatus.WAITLISTED,
+      },
+      orderBy: [{ waitlistOrder: 'asc' }, { applyDate: 'asc' }],
+    });
+
+    for (let i = 0; i < waitlisted.length; i++) {
+      await tx.positionApplication.update({
+        where: { id: waitlisted[i].id },
+        data: { waitlistOrder: i + 1 },
+      });
+    }
+  }
+
+  private async autoPromoteFromWaitlistInTx(
+    tx: PrismaTx,
+    positionId: string,
+  ): Promise<number> {
+    const position = await tx.trainingPosition.findUnique({
+      where: { id: positionId },
+    });
+    if (!position) return 0;
+
+    const approvedCount = await tx.positionApplication.count({
+      where: { positionId, status: ApplicationStatus.APPROVED },
+    });
+
+    const availableSlots = Math.max(0, position.totalQuota - approvedCount);
+    if (availableSlots <= 0) return 0;
+
+    const waitlisted = await tx.positionApplication.findMany({
+      where: {
+        positionId,
+        status: ApplicationStatus.WAITLISTED,
+      },
+      orderBy: { waitlistOrder: 'asc' },
+      take: availableSlots,
+    });
+
+    let promotedCount = 0;
+    for (const app of waitlisted) {
+      await tx.positionApplication.update({
+        where: { id: app.id },
+        data: {
+          status: ApplicationStatus.APPROVED,
+          approveDate: new Date(),
+          onboardDate: new Date(),
+          waitlistOrder: null,
+        },
+      });
+      promotedCount++;
+    }
+
+    if (promotedCount > 0) {
+      await this.rebuildWaitlistOrdersInTx(tx, positionId);
+    }
+
+    return promotedCount;
+  }
+
+  private async autoPromotePendingToWaitlistInTx(
+    tx: PrismaTx,
+    positionId: string,
+  ) {
+    const position = await tx.trainingPosition.findUnique({
       where: { id: positionId },
     });
     if (!position) return;
 
-    const approvedCount = await this.prisma.positionApplication.count({
+    const approvedCount = await tx.positionApplication.count({
       where: { positionId, status: ApplicationStatus.APPROVED },
     });
-    const pendingApps = await this.prisma.positionApplication.findMany({
+    const waitlistCount = await tx.positionApplication.count({
+      where: { positionId, status: ApplicationStatus.WAITLISTED },
+    });
+    const pendingApps = await tx.positionApplication.findMany({
       where: { positionId, status: ApplicationStatus.PENDING },
       orderBy: { applyDate: 'asc' },
     });
 
     const remainingSlots = Math.max(0, position.totalQuota - approvedCount);
-    const waitlistCount = await this.prisma.positionApplication.count({
-      where: { positionId, status: ApplicationStatus.WAITLISTED },
-    });
-
     let currentWaitlistOrder = waitlistCount;
 
     for (let i = 0; i < pendingApps.length; i++) {
@@ -95,7 +164,7 @@ export class TrainingPositionService {
         continue;
       }
       if (currentWaitlistOrder >= position.waitlistQuota) {
-        await this.prisma.positionApplication.update({
+        await tx.positionApplication.update({
           where: { id: pendingApps[i].id },
           data: {
             status: ApplicationStatus.REJECTED,
@@ -104,7 +173,7 @@ export class TrainingPositionService {
         });
       } else {
         currentWaitlistOrder++;
-        await this.prisma.positionApplication.update({
+        await tx.positionApplication.update({
           where: { id: pendingApps[i].id },
           data: {
             status: ApplicationStatus.WAITLISTED,
@@ -197,20 +266,26 @@ export class TrainingPositionService {
 
   async update(id: string, dto: UpdateTrainingPositionDto) {
     await this.findOne(id);
-    const data: any = { ...dto };
-    if (dto.startDate) data.startDate = new Date(dto.startDate);
-    if (dto.endDate) data.endDate = new Date(dto.endDate);
 
-    const updated = await this.prisma.trainingPosition.update({
-      where: { id },
-      data,
-      include: { enterprise: true, microMajor: true },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const data: any = { ...dto };
+      if (dto.startDate) data.startDate = new Date(dto.startDate);
+      if (dto.endDate) data.endDate = new Date(dto.endDate);
+
+      const updated = await tx.trainingPosition.update({
+        where: { id },
+        data,
+        include: { enterprise: true, microMajor: true },
+      });
+
+      await this.autoPromoteFromWaitlistInTx(tx, id);
+      await this.recalcFilledQuotaInTx(tx, id);
+      await this.autoPromotePendingToWaitlistInTx(tx, id);
+
+      return updated;
     });
 
-    await this.recalcFilledQuota(id);
-    await this.autoPromotePendingToWaitlist(id);
-
-    return updated;
+    return result;
   }
 
   async remove(id: string) {
@@ -223,34 +298,39 @@ export class TrainingPositionService {
       throw new ForbiddenException('只有学生可以申请实训岗位');
     }
 
-    const student = await this.prisma.student.findUnique({
-      where: { userId: currentUser.id },
-    });
-    if (!student) {
-      throw new NotFoundException('学生信息不存在');
-    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      const student = await tx.student.findUnique({
+        where: { userId: currentUser.id },
+      });
+      if (!student) {
+        throw new NotFoundException('学生信息不存在');
+      }
 
-    const position = await this.findOne(dto.positionId);
-    if (
-      position.status !== PositionStatus.OPEN &&
-      position.status !== PositionStatus.FILLED
-    ) {
-      throw new BadRequestException('该岗位不接受申请');
-    }
+      const position = await tx.trainingPosition.findUnique({
+        where: { id: dto.positionId },
+      });
+      if (!position) {
+        throw new NotFoundException('实训岗位不存在');
+      }
+      if (
+        position.status !== PositionStatus.OPEN &&
+        position.status !== PositionStatus.FILLED
+      ) {
+        throw new BadRequestException('该岗位不接受申请');
+      }
 
-    const enrollment = await this.prisma.enrollment.findUnique({
-      where: { id: dto.enrollmentId },
-    });
-    if (!enrollment || enrollment.studentId !== student.id) {
-      throw new ForbiddenException('无效的报名记录');
-    }
+      const enrollment = await tx.enrollment.findUnique({
+        where: { id: dto.enrollmentId },
+      });
+      if (!enrollment || enrollment.studentId !== student.id) {
+        throw new ForbiddenException('无效的报名记录');
+      }
 
-    if (enrollment.microMajorId !== position.microMajorId) {
-      throw new BadRequestException('只能申请所在微专业的实训岗位');
-    }
+      if (enrollment.microMajorId !== position.microMajorId) {
+        throw new BadRequestException('只能申请所在微专业的实训岗位');
+      }
 
-    const existingApplication =
-      await this.prisma.positionApplication.findUnique({
+      const existingApplication = await tx.positionApplication.findUnique({
         where: {
           positionId_studentId: {
             positionId: dto.positionId,
@@ -258,59 +338,64 @@ export class TrainingPositionService {
           },
         },
       });
-    if (existingApplication) {
-      throw new ConflictException('您已申请过该岗位');
-    }
-
-    const currentApprovedCount = await this.prisma.positionApplication.count({
-      where: {
-        positionId: dto.positionId,
-        status: ApplicationStatus.APPROVED,
-      },
-    });
-
-    const currentPendingCount = await this.prisma.positionApplication.count({
-      where: {
-        positionId: dto.positionId,
-        status: ApplicationStatus.PENDING,
-      },
-    });
-
-    const currentWaitlistCount = await this.prisma.positionApplication.count({
-      where: {
-        positionId: dto.positionId,
-        status: ApplicationStatus.WAITLISTED,
-      },
-    });
-
-    const totalReserved = currentApprovedCount + currentPendingCount;
-
-    let applicationStatus = ApplicationStatus.PENDING;
-    let waitlistOrder: number | null = null;
-
-    if (totalReserved >= position.totalQuota) {
-      if (currentWaitlistCount >= position.waitlistQuota) {
-        throw new BadRequestException('该岗位正式名额和候报名额都已满');
+      if (existingApplication) {
+        throw new ConflictException('您已申请过该岗位');
       }
-      applicationStatus = ApplicationStatus.WAITLISTED;
-      waitlistOrder = currentWaitlistCount + 1;
-    }
 
-    return this.prisma.positionApplication.create({
-      data: {
-        positionId: dto.positionId,
-        enrollmentId: dto.enrollmentId,
-        studentId: student.id,
-        status: applicationStatus,
-        waitlistOrder,
-      },
-      include: {
-        position: { include: { enterprise: true } },
-        student: {
-          include: { user: { select: { id: true, realName: true } } },
+      const currentApprovedCount = await tx.positionApplication.count({
+        where: {
+          positionId: dto.positionId,
+          status: ApplicationStatus.APPROVED,
         },
-      },
+      });
+
+      const currentPendingCount = await tx.positionApplication.count({
+        where: {
+          positionId: dto.positionId,
+          status: ApplicationStatus.PENDING,
+        },
+      });
+
+      const currentWaitlistCount = await tx.positionApplication.count({
+        where: {
+          positionId: dto.positionId,
+          status: ApplicationStatus.WAITLISTED,
+        },
+      });
+
+      const totalReserved = currentApprovedCount + currentPendingCount;
+
+      let applicationStatus = ApplicationStatus.PENDING;
+      let waitlistOrder: number | null = null;
+
+      if (totalReserved >= position.totalQuota) {
+        if (currentWaitlistCount >= position.waitlistQuota) {
+          throw new BadRequestException('该岗位正式名额和候报名额都已满');
+        }
+        applicationStatus = ApplicationStatus.WAITLISTED;
+        waitlistOrder = currentWaitlistCount + 1;
+      }
+
+      const created = await tx.positionApplication.create({
+        data: {
+          positionId: dto.positionId,
+          enrollmentId: dto.enrollmentId,
+          studentId: student.id,
+          status: applicationStatus,
+          waitlistOrder,
+        },
+        include: {
+          position: { include: { enterprise: true } },
+          student: {
+            include: { user: { select: { id: true, realName: true } } },
+          },
+        },
+      });
+
+      return created;
     });
+
+    return result;
   }
 
   async processApplication(
@@ -325,122 +410,138 @@ export class TrainingPositionService {
       throw new ForbiddenException('无权处理申请');
     }
 
-    const application = await this.prisma.positionApplication.findUnique({
-      where: { id: applicationId },
-      include: { position: true },
-    });
-    if (!application) {
-      throw new NotFoundException('申请记录不存在');
-    }
-
     if (dto.status === ApplicationStatus.APPROVED) {
-      return this.approveApplication(application);
+      return this.approveApplication(applicationId);
     } else if (dto.status === ApplicationStatus.REJECTED) {
-      return this.rejectApplication(application, dto.rejectReason);
+      return this.rejectApplication(applicationId, dto.rejectReason);
     } else {
       throw new BadRequestException('无效的操作');
     }
   }
 
-  private async approveApplication(application: any) {
-    const position = await this.prisma.trainingPosition.findUnique({
-      where: { id: application.positionId },
-    });
-    if (!position) {
-      throw new NotFoundException('实训岗位不存在');
-    }
-
-    const currentApprovedCount = await this.prisma.positionApplication.count({
-      where: {
-        positionId: application.positionId,
-        status: ApplicationStatus.APPROVED,
-      },
-    });
-
-    if (application.status === ApplicationStatus.WAITLISTED) {
-      await this.reorderWaitlist(
-        application.positionId,
-        application.waitlistOrder,
-      );
-
-      await this.prisma.positionApplication.update({
-        where: { id: application.id },
-        data: {
-          status: ApplicationStatus.APPROVED,
-          approveDate: new Date(),
-          onboardDate: new Date(),
-          waitlistOrder: null,
-        },
+  private async approveApplication(applicationId: string) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const application = await tx.positionApplication.findUnique({
+        where: { id: applicationId },
+        include: { position: true },
       });
+      if (!application) {
+        throw new NotFoundException('申请记录不存在');
+      }
 
-      await this.recalcFilledQuota(application.positionId);
-    } else if (application.status === ApplicationStatus.PENDING) {
-      if (currentApprovedCount >= position.totalQuota) {
-        const currentWaitlistCount =
-          await this.prisma.positionApplication.count({
+      const position = application.position;
+
+      if (application.status === ApplicationStatus.WAITLISTED) {
+        const prevWaitlistOrder = application.waitlistOrder;
+
+        await tx.positionApplication.update({
+          where: { id: application.id },
+          data: {
+            status: ApplicationStatus.APPROVED,
+            approveDate: new Date(),
+            onboardDate: new Date(),
+            waitlistOrder: null,
+          },
+        });
+
+        await this.reorderWaitlistInTx(tx, position.id, prevWaitlistOrder);
+        await this.recalcFilledQuotaInTx(tx, position.id);
+      } else if (application.status === ApplicationStatus.PENDING) {
+        const currentApprovedCount = await tx.positionApplication.count({
+          where: {
+            positionId: application.positionId,
+            status: ApplicationStatus.APPROVED,
+          },
+        });
+
+        if (currentApprovedCount >= position.totalQuota) {
+          const currentWaitlistCount = await tx.positionApplication.count({
             where: {
               positionId: application.positionId,
               status: ApplicationStatus.WAITLISTED,
             },
           });
-        if (currentWaitlistCount >= position.waitlistQuota) {
+          if (currentWaitlistCount >= position.waitlistQuota) {
+            throw new BadRequestException(
+              '岗位名额已满，候报名额也已满，无法批准',
+            );
+          }
           throw new BadRequestException(
-            '岗位名额已满，候报名额也已满，无法批准',
+            `岗位名额已满（${position.totalQuota}/${position.totalQuota}），无法批准。可将申请转为候补。`,
           );
         }
-        throw new BadRequestException(
-          `岗位名额已满（${position.totalQuota}/${position.totalQuota}），无法批准。可将申请转为候补。`,
-        );
+
+        await tx.positionApplication.update({
+          where: { id: application.id },
+          data: {
+            status: ApplicationStatus.APPROVED,
+            approveDate: new Date(),
+            onboardDate: new Date(),
+            waitlistOrder: null,
+          },
+        });
+
+        await this.recalcFilledQuotaInTx(tx, position.id);
+        await this.autoPromotePendingToWaitlistInTx(tx, position.id);
+      } else {
+        throw new BadRequestException('当前申请状态不允许批准');
       }
 
-      await this.prisma.positionApplication.update({
+      const updated = await tx.positionApplication.findUnique({
         where: { id: application.id },
+        include: {
+          position: true,
+          student: {
+            include: { user: { select: { id: true, realName: true } } },
+          },
+        },
+      });
+
+      return updated;
+    });
+
+    return result;
+  }
+
+  private async rejectApplication(
+    applicationId: string,
+    rejectReason?: string,
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const application = await tx.positionApplication.findUnique({
+        where: { id: applicationId },
+        include: { position: true },
+      });
+      if (!application) {
+        throw new NotFoundException('申请记录不存在');
+      }
+
+      const prevWaitlistOrder = application.waitlistOrder;
+      const positionId = application.positionId;
+
+      await tx.positionApplication.update({
+        where: { id: applicationId },
         data: {
-          status: ApplicationStatus.APPROVED,
-          approveDate: new Date(),
-          onboardDate: new Date(),
+          status: ApplicationStatus.REJECTED,
+          rejectReason,
           waitlistOrder: null,
         },
       });
 
-      await this.recalcFilledQuota(application.positionId);
-      await this.autoPromotePendingToWaitlist(application.positionId);
-    } else {
-      throw new BadRequestException('当前申请状态不允许批准');
-    }
+      if (application.status === ApplicationStatus.WAITLISTED) {
+        await this.reorderWaitlistInTx(tx, positionId, prevWaitlistOrder);
+      }
 
-    return this.prisma.positionApplication.findUnique({
-      where: { id: application.id },
-      include: {
-        position: true,
-        student: {
-          include: { user: { select: { id: true, realName: true } } },
-        },
-      },
-    });
-  }
+      await this.recalcFilledQuotaInTx(tx, positionId);
 
-  private async rejectApplication(application: any, rejectReason?: string) {
-    const prevWaitlistOrder = application.waitlistOrder;
+      const updated = await tx.positionApplication.findUnique({
+        where: { id: applicationId },
+      });
 
-    await this.prisma.positionApplication.update({
-      where: { id: application.id },
-      data: {
-        status: ApplicationStatus.REJECTED,
-        rejectReason,
-        waitlistOrder: null,
-      },
+      return updated;
     });
 
-    if (application.status === ApplicationStatus.WAITLISTED) {
-      await this.reorderWaitlist(application.positionId, prevWaitlistOrder);
-    }
-
-    await this.recalcFilledQuota(application.positionId);
-
-    return this.prisma.positionApplication.findUnique({
-      where: { id: application.id },
-    });
+    return result;
   }
 
   async withdrawApplication(
@@ -448,59 +549,55 @@ export class TrainingPositionService {
     dto: WithdrawApplicationDto,
     currentUser: any,
   ) {
-    const application = await this.prisma.positionApplication.findUnique({
-      where: { id: applicationId },
-      include: { position: true },
-    });
-    if (!application) {
-      throw new NotFoundException('申请记录不存在');
-    }
-
-    const student = await this.prisma.student.findUnique({
-      where: { userId: currentUser.id },
-    });
-    if (!student || application.studentId !== student.id) {
-      throw new ForbiddenException('无权撤销他人申请');
-    }
-
-    const prevWaitlistOrder = application.waitlistOrder;
-    const wasApproved = application.status === ApplicationStatus.APPROVED;
-    const positionId = application.positionId;
-
-    await this.prisma.positionApplication.update({
-      where: { id: applicationId },
-      data: {
-        status: ApplicationStatus.CANCELLED,
-        withdrawReason: dto.withdrawReason,
-        offboardDate: wasApproved ? new Date() : null,
-        waitlistOrder: null,
-      },
-    });
-
-    if (application.status === ApplicationStatus.WAITLISTED) {
-      await this.reorderWaitlist(positionId, prevWaitlistOrder);
-    }
-
-    await this.recalcFilledQuota(positionId);
-
-    if (wasApproved) {
-      const firstWaitlist = await this.prisma.positionApplication.findFirst({
-        where: {
-          positionId,
-          status: ApplicationStatus.WAITLISTED,
-        },
-        orderBy: { waitlistOrder: 'asc' },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const application = await tx.positionApplication.findUnique({
+        where: { id: applicationId },
+        include: { position: true },
       });
-      if (firstWaitlist) {
-        await this.approveApplication(firstWaitlist);
+      if (!application) {
+        throw new NotFoundException('申请记录不存在');
       }
-    }
 
-    await this.autoPromotePendingToWaitlist(positionId);
+      const student = await tx.student.findUnique({
+        where: { userId: currentUser.id },
+      });
+      if (!student || application.studentId !== student.id) {
+        throw new ForbiddenException('无权撤销他人申请');
+      }
 
-    return this.prisma.positionApplication.findUnique({
-      where: { id: applicationId },
+      const prevWaitlistOrder = application.waitlistOrder;
+      const wasApproved = application.status === ApplicationStatus.APPROVED;
+      const positionId = application.positionId;
+
+      await tx.positionApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: ApplicationStatus.CANCELLED,
+          withdrawReason: dto.withdrawReason,
+          offboardDate: wasApproved ? new Date() : null,
+          waitlistOrder: null,
+        },
+      });
+
+      if (application.status === ApplicationStatus.WAITLISTED) {
+        await this.reorderWaitlistInTx(tx, positionId, prevWaitlistOrder);
+      }
+
+      if (wasApproved) {
+        await this.autoPromoteFromWaitlistInTx(tx, positionId);
+      }
+
+      await this.recalcFilledQuotaInTx(tx, positionId);
+      await this.autoPromotePendingToWaitlistInTx(tx, positionId);
+
+      const updated = await tx.positionApplication.findUnique({
+        where: { id: applicationId },
+      });
+
+      return updated;
     });
+
+    return result;
   }
 
   async getMyApplications(currentUser: any) {

@@ -22,7 +22,9 @@ export class StatisticsService {
         },
         positions: {
           include: {
-            applications: true,
+            applications: {
+              where: { status: ApplicationStatus.APPROVED },
+            },
           },
         },
         mentors: true,
@@ -36,10 +38,7 @@ export class StatisticsService {
         0,
       );
       const approvedApplications = enterprise.positions.reduce(
-        (sum, p) =>
-          sum +
-          p.applications.filter((a) => a.status === ApplicationStatus.APPROVED)
-            .length,
+        (sum, p) => sum + p.applications.length,
         0,
       );
       const placementRate =
@@ -150,7 +149,7 @@ export class StatisticsService {
           id: p.id,
           name: p.name,
           totalQuota: p.totalQuota,
-          filledQuota: p.filledQuota,
+          filledQuota: p.applications.length,
           status: p.status,
           approvedStudents: p.applications.map((a) => ({
             id: a.id,
@@ -242,7 +241,11 @@ export class StatisticsService {
           select: { enrollments: true, projects: true, positions: true },
         },
         positions: {
-          include: { applications: true },
+          include: {
+            applications: {
+              where: { status: ApplicationStatus.APPROVED },
+            },
+          },
         },
         projects: {
           include: {
@@ -255,10 +258,7 @@ export class StatisticsService {
     return microMajors.map((mm) => {
       const totalQuota = mm.positions.reduce((sum, p) => sum + p.totalQuota, 0);
       const approvedApplications = mm.positions.reduce(
-        (sum, p) =>
-          sum +
-          p.applications.filter((a) => a.status === ApplicationStatus.APPROVED)
-            .length,
+        (sum, p) => sum + p.applications.length,
         0,
       );
       const placementRate =
